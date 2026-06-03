@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="SMC Trade Pro"/>
+<meta name="theme-color" content="#04080F"/>
+<title>SMC Trade Pro</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --bg:#04080F;--s1:#0A1628;--s2:#122040;
+  --g:#C9A227;--gL:#EFD060;--gD:#7A5810;
+  --gG:rgba(201,162,39,0.15);--gG2:rgba(201,162,39,0.07);
+  --b:#1E5FC2;--bL:#5BA3FF;--bD:#0B2255;
+  --bG:rgba(30,95,194,0.15);
+  --r:#E04040;--rG:rgba(224,64,64,0.13);
+  --a:#E8A020;--aG:rgba(232,160,32,0.13);
+  --gr:#20C896;--grG:rgba(32,200,150,0.12);
+  --t:#EDE8D0;--m:#5A7090;
+  --bd:rgba(201,162,39,0.15);
+  --f:'DM Sans',sans-serif;--mo:'DM Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--t);font-family:var(--f);overflow-x:hidden;overscroll-behavior:none}
+input,select,textarea{-webkit-appearance:none;outline:none;font-family:var(--f)}
+button{font-family:var(--f);cursor:pointer;-webkit-tap-highlight-color:transparent}
+::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--gD);border-radius:2px}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.65)}}
+@keyframes glow{0%,100%{box-shadow:0 0 10px rgba(201,162,39,.25)}50%{box-shadow:0 0 28px rgba(201,162,39,.6),0 0 50px rgba(201,162,39,.2)}}
+@keyframes slideUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes shimmer{0%{opacity:.6}50%{opacity:1}100%{opacity:.6}}
+</style>
+</head>
+<body>
+<canvas id="ic" width="180" height="180" style="display:none"></canvas>
+<div id="root"></div>
+
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script type="text/babel">
+const {useState,useEffect,useRef,useCallback}=React;
+
+// ─── COLOURS ───────────────────────────────────────────────────────────────
+const C={
+  bg:"#04080F",s1:"#0A1628",s2:"#122040",
+  g:"#C9A227",gL:"#EFD060",gD:"#7A5810",
+  gG:"rgba(201,162,39,.15)",gG2:"rgba(201,162,39,.07)",
+  b:"#1E5FC2",bL:"#5BA3FF",bD:"#0B2255",bG:"rgba(30,95,194,.15)",
+  r:"#E04040",rG:"rgba(224,64,64,.13)",
+  a:"#E8A020",aG:"rgba(232,160,32,.13)",
+  gr:"#20C896",grG:"rgba(32,200,150,.12)",
+  t:"#EDE8D0",m:"#5A7090",
+  bd:"rgba(201,162,39,.15)",
+  f:"'DM Sans',sans-serif",mo:"'DM Mono',monospace",
+};
+
+// ─── DEFAULT RULES ──────────────────────────────────────────────────────────
+const DB=[
+  {id:1,step:"STEP 1 — BIAS",     label:"4H chart shows Bullish trend (HH + HL confirmed)",             note:"Check before Asia closes. No bias = no trade today."},
+  {id:2,step:"STEP 2 — ASIA",     label:"Asia session closed. Mark Asia High & Low on 5M chart",         note:"1:30 PM IST — draw both levels clearly before London open."},
+  {id:3,step:"STEP 3A — SCENARIO A",label:"Asia Low swept on 5M → BOS closes back above → ENTER LONG", note:"Cleanest setup. SL below the sweep candle low."},
+  {id:4,step:"STEP 3B — SCENARIO B",label:"Bullish continuation → Break & Retest Asia High on 5M → ENTER LONG",note:"Draw zone at Asia High. Wait for break, retest, then BOS."},
+  {id:5,step:"STEP 3C — SCENARIO C",label:"2 bearish candles → draw Fib → 0.5 tap + engulfing → ENTER LONG",note:"Last resort only — A & B both missed."},
+  {id:6,step:"STEP 4 — STOP LOSS", label:"SL placed below structure / swing low / BOS candle low",      note:"Set BEFORE entry. No SL = no trade — non-negotiable."},
+  {id:7,step:"STEP 5 — TAKE PROFIT",label:"TP at exactly 1:2 RR (TP = SL distance × 2)",               note:"Never move TP during the trade. Set it and step away."},
+  {id:8,step:"STEP 6 — NEWS",       label:"ForexFactory checked — no HIGH impact news within 30 min",   note:"Red folder only. If news is close to entry time — SKIP."},
+  {id:9,step:"STEP 7 — LOT SIZE",   label:"Lot size calculated — risking max 1–2% of account",          note:"Use the Lot Calculator tab. No guessing position size."},
+];
+const DBear=[
+  {id:1,step:"STEP 1 — BIAS",     label:"4H chart shows Bearish trend (LH + LL confirmed)",             note:"Check before Asia closes. No bias = no trade today."},
+  {id:2,step:"STEP 2 — ASIA",     label:"Asia session closed. Mark Asia High & Low on 5M chart",         note:"1:30 PM IST — draw both levels clearly before London open."},
+  {id:3,step:"STEP 3A — SCENARIO A",label:"Asia High swept on 5M → BOS closes back below → ENTER SHORT",note:"Cleanest setup. SL above the sweep candle high."},
+  {id:4,step:"STEP 3B — SCENARIO B",label:"Bearish continuation → Break & Retest Asia Low on 5M → ENTER SHORT",note:"Draw zone at Asia Low. Wait for break, retest, then BOS."},
+  {id:5,step:"STEP 3C — SCENARIO C",label:"2 bullish candles → draw Fib → 0.5 tap + engulfing → ENTER SHORT",note:"Last resort only — A & B both missed."},
+  {id:6,step:"STEP 4 — STOP LOSS", label:"SL placed above structure / swing high / BOS candle high",     note:"Set BEFORE entry. No SL = no trade — non-negotiable."},
+  {id:7,step:"STEP 5 — TAKE PROFIT",label:"TP at exactly 1:2 RR (TP = SL distance × 2)",               note:"Never move TP during the trade. Set it and step away."},
+  {id:8,step:"STEP 6 — NEWS",       label:"ForexFactory checked — no HIGH impact news within 30 min",   note:"Red folder only. If news is close to entry time — SKIP."},
+  {id:9,step:"STEP 7 — LOT SIZE",   label:"Lot size calculated — risking max 1–2% of account",          note:"Use the Lot Calculator tab. No guessing position size."},
+];
+const PAIRS=[
+  {name:"GBP/USD",color:C.gr, pipVal:10},
+  {name:"EUR/USD",color:C.bL, pipVal:10},
+  {name:"USD/JPY",color:C.a,  pipVal:6.5},
+  {name:"AUD/USD",color:"#A78BFA",pipVal:10},
+  {name:"GBP/JPY",color:"#FF6B9D",pipVal:6.5},
+];
+
+// ─── HOOKS ──────────────────────────────────────────────────────────────────
+function useIST(){
+  const [t,setT]=useState(new Date());
+  useEffect(()=>{const id=setInterval(()=>setT(new Date()),1000);return()=>clearInterval(id);},[]);
+  return new Date(t.toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
+}
+
+// Keep-alive silent audio — prevents iOS from killing AudioContext when screen locks
+function useSilentKeepAlive(){
+  const silRef=useRef(null);
+  useEffect(()=>{
+    const ctx=new(window.AudioContext||window.webkitAudioContext)();
+    // Create a 0.5s silent buffer and loop it — keeps the audio session alive on iOS
+    function scheduleSilence(){
+      const buf=ctx.createBuffer(1,ctx.sampleRate/2,ctx.sampleRate);
+      const src=ctx.createBufferSource();
+      src.buffer=buf;
+      src.connect(ctx.destination);
+      src.start();
+      src.onended=scheduleSilence;
+    }
+    // Only start after first user gesture
+    const start=()=>{if(ctx.state==="suspended")ctx.resume().then(scheduleSilence);else scheduleSilence();document.removeEventListener("touchstart",start);document.removeEventListener("click",start);};
+    document.addEventListener("touchstart",start,{once:true});
+    document.addEventListener("click",start,{once:true});
+    silRef.current=ctx;
+    return()=>{try{ctx.close();}catch(e){}};
+  },[]);
+  return silRef;
+}
+
+function useAudio(ctxRef){
+  const beep=(f,d,v=0.2,type="square")=>{
+    try{
+      const ctx=ctxRef.current;
+      if(!ctx)return;
+      if(ctx.state==="suspended")ctx.resume();
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.connect(g);g.connect(ctx.destination);
+      o.frequency.value=f;o.type=type;
+      g.gain.setValueAtTime(v,ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+d);
+      o.start();o.stop(ctx.currentTime+d);
+    }catch(e){}
+  };
+  return{
+    tick:(hi)=>beep(hi?920:580,0.05,0.1,"square"),
+    alarm:()=>{[0,.3,.6,.9,1.2].forEach(t=>setTimeout(()=>beep(880,.22,0.45,"sine"),t*1000));},
+    done:()=>{[[440,.25],[550,.25],[660,.5]].forEach(([f,d],i)=>setTimeout(()=>beep(f,d,0.3,"sine"),i*240));},
+    chime:()=>{[[523,.18],[659,.18],[784,.28]].forEach(([f,d],i)=>setTimeout(()=>beep(f,d,0.22,"sine"),i*180));},
+  };
+}
+
+// ─── KNIGHT LOGO SVG ────────────────────────────────────────────────────────
+function KnightLogo({size=40}){
+  return(
+    <svg width={size} height={size} viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="klbg" cx="50%" cy="55%" r="60%"><stop offset="0%" stopColor="#1A0800"/><stop offset="100%" stopColor="#04080F"/></radialGradient>
+        <radialGradient id="klglow" cx="50%" cy="40%" r="60%"><stop offset="0%" stopColor="rgba(201,162,39,0.35)"/><stop offset="100%" stopColor="rgba(201,162,39,0)"/></radialGradient>
+        <radialGradient id="klrglow" cx="50%" cy="70%" r="50%"><stop offset="0%" stopColor="rgba(180,20,20,0.4)"/><stop offset="100%" stopColor="rgba(180,20,20,0)"/></radialGradient>
+        <linearGradient id="klar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#EFD060"/><stop offset="40%" stopColor="#C9A227"/><stop offset="100%" stopColor="#7A5010"/></linearGradient>
+        <linearGradient id="klarm" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#C9A227"/><stop offset="100%" stopColor="#5A3808"/></linearGradient>
+        <linearGradient id="klhelm" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#EFD060"/><stop offset="35%" stopColor="#C9A227"/><stop offset="100%" stopColor="#6A4808"/></linearGradient>
+        <linearGradient id="klsword" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#EFD060"/><stop offset="100%" stopColor="#A08020"/></linearGradient>
+        <filter id="klgf"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="klgf2"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="kldropshadow"><feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#C9A227" floodOpacity="0.5"/></filter>
+      </defs>
+      {/* Background */}
+      <circle cx="100" cy="100" r="100" fill="url(#klbg)"/>
+      {/* Red and gold glow orbs */}
+      <ellipse cx="100" cy="80" rx="70" ry="55" fill="url(#klglow)" opacity="0.8"/>
+      <ellipse cx="100" cy="155" rx="70" ry="45" fill="url(#klrglow)" opacity="0.9"/>
+      {/* Red blood splatter spots */}
+      <circle cx="30" cy="150" r="8" fill="#8B0000" opacity="0.7"/>
+      <circle cx="25" cy="160" r="4" fill="#AA1010" opacity="0.6"/>
+      <circle cx="42" cy="165" r="5" fill="#8B0000" opacity="0.5"/>
+      <circle cx="165" cy="148" r="7" fill="#8B0000" opacity="0.7"/>
+      <circle cx="172" cy="160" r="4" fill="#AA1010" opacity="0.6"/>
+      <circle cx="155" cy="168" r="5" fill="#8B0000" opacity="0.5"/>
+      <circle cx="80" cy="178" r="5" fill="#AA0000" opacity="0.5"/>
+      <circle cx="120" cy="182" r="4" fill="#8B0000" opacity="0.4"/>
+      <ellipse cx="50" cy="170" rx="18" ry="5" fill="#8B0000" opacity="0.5"/>
+      <ellipse cx="155" cy="172" rx="15" ry="4" fill="#8B0000" opacity="0.45"/>
+      {/* Dark oval behind knight */}
+      <ellipse cx="100" cy="108" rx="72" ry="82" fill="rgba(0,0,0,0.55)"/>
+      {/* ── RED CAPE ── flows left/right behind */}
+      <path d="M52 75 Q28 90 22 140 Q28 170 50 175 Q64 130 68 100 Z" fill="#B01010"/>
+      <path d="M148 75 Q172 90 178 140 Q172 170 150 175 Q136 130 132 100 Z" fill="#B01010"/>
+      {/* Cape highlights */}
+      <path d="M52 75 Q36 100 35 140" fill="none" stroke="#D02020" strokeWidth="2" opacity="0.6"/>
+      <path d="M148 75 Q164 100 165 140" fill="none" stroke="#D02020" strokeWidth="2" opacity="0.6"/>
+      {/* ── LEFT PAULDRON ── */}
+      <ellipse cx="58" cy="106" rx="22" ry="12" fill="url(#klar)" filter="url(#klgf)"/>
+      <path d="M38 100 Q40 88 58 86 Q76 88 78 100 Q76 112 58 114 Q40 112 38 100Z" fill="url(#klarm)"/>
+      <path d="M40 100 Q42 90 58 88 Q74 90 76 100" fill="none" stroke="#EFD060" strokeWidth="1.2" opacity="0.7"/>
+      <ellipse cx="58" cy="100" rx="18" ry="9" fill="url(#klar)" opacity="0.5"/>
+      {/* ── RIGHT PAULDRON ── */}
+      <ellipse cx="142" cy="106" rx="22" ry="12" fill="url(#klar)" filter="url(#klgf)"/>
+      <path d="M122 100 Q124 88 142 86 Q160 88 162 100 Q160 112 142 114 Q124 112 122 100Z" fill="url(#klarm)"/>
+      <path d="M124 100 Q126 90 142 88 Q158 90 160 100" fill="none" stroke="#EFD060" strokeWidth="1.2" opacity="0.7"/>
+      <ellipse cx="142" cy="100" rx="18" ry="9" fill="url(#klar)" opacity="0.5"/>
+      {/* ── CHEST ARMOUR ── */}
+      <path d="M72 105 Q100 98 128 105 L130 148 Q100 158 70 148Z" fill="#0A1A40"/>
+      <path d="M72 105 Q100 98 128 105" fill="none" stroke="#C9A227" strokeWidth="1.8"/>
+      {/* Chest etching lines */}
+      <path d="M82 112 L118 112" stroke="#C9A227" strokeWidth="0.8" opacity="0.5"/>
+      <path d="M80 120 L120 120" stroke="#C9A227" strokeWidth="0.8" opacity="0.5"/>
+      <path d="M82 128 L118 128" stroke="#C9A227" strokeWidth="0.8" opacity="0.4"/>
+      <path d="M100 105 L100 148" stroke="#C9A227" strokeWidth="0.8" opacity="0.35"/>
+      {/* Chest centre emblem — diamond */}
+      <path d="M100 110 L106 118 L100 126 L94 118Z" fill="#C9A227" opacity="0.7" filter="url(#klgf)"/>
+      {/* ── GAUNTLETS ── */}
+      <path d="M70 130 Q60 132 55 140 Q52 150 58 155 Q68 158 75 148 L78 136Z" fill="url(#klarm)"/>
+      <path d="M130 130 Q140 132 145 140 Q148 150 142 155 Q132 158 125 148 L122 136Z" fill="url(#klarm)"/>
+      {/* Gauntlet knuckle lines */}
+      <path d="M57 144 Q62 142 68 144" fill="none" stroke="#EFD060" strokeWidth="1" opacity="0.7"/>
+      <path d="M132 144 Q138 142 143 144" fill="none" stroke="#EFD060" strokeWidth="1" opacity="0.7"/>
+      {/* ── HELMET ── Corinthian style */}
+      {/* Neck guard */}
+      <path d="M76 85 Q100 80 124 85 L126 100 Q100 96 74 100Z" fill="#6A4808"/>
+      {/* Main helmet dome */}
+      <path d="M66 84 Q68 52 100 44 Q132 52 134 84 L130 90 Q100 87 70 90Z" fill="url(#klhelm)" filter="url(#klgf)"/>
+      {/* Helmet back ridge */}
+      <path d="M68 84 Q70 55 100 48 Q130 55 132 84" fill="none" stroke="#EFD060" strokeWidth="1.5" opacity="0.6"/>
+      {/* Cheek guards */}
+      <path d="M68 76 Q64 85 66 95 Q72 98 76 90 L74 78Z" fill="url(#klhelm)"/>
+      <path d="M132 76 Q136 85 134 95 Q128 98 124 90 L126 78Z" fill="url(#klhelm)"/>
+      {/* Nose guard / visor slot */}
+      <path d="M90 72 Q100 70 110 72 L112 84 Q100 86 88 84Z" fill="#3A2000" stroke="#C9A227" strokeWidth="1"/>
+      {/* Eye slit — dark narrow openings */}
+      <path d="M74 74 Q84 71 90 73" fill="none" stroke="#1A0A00" strokeWidth="3" strokeLinecap="round"/>
+      <path d="M110 73 Q116 71 126 74" fill="none" stroke="#1A0A00" strokeWidth="3" strokeLinecap="round"/>
+      {/* Subtle eye glow */}
+      <path d="M75 74 Q84 72 89 73" fill="none" stroke="#FF6600" strokeWidth="1" opacity="0.5" strokeLinecap="round"/>
+      <path d="M111 73 Q117 72 125 74" fill="none" stroke="#FF6600" strokeWidth="1" opacity="0.5" strokeLinecap="round"/>
+      {/* Centre helmet ridge */}
+      <path d="M100 44 L100 90" stroke="#EFD060" strokeWidth="2.5" strokeLinecap="round" filter="url(#klgf)"/>
+      {/* ── RED PLUME / CREST ── */}
+      <path d="M100 44 Q94 26 82 12 Q86 8 92 14 Q96 28 100 34 Q104 28 108 14 Q114 8 118 12 Q106 26 100 44Z" fill="#CC1010"/>
+      <path d="M100 44 Q96 30 90 18" fill="none" stroke="#FF3030" strokeWidth="1.5" opacity="0.6"/>
+      <path d="M100 44 Q104 30 110 18" fill="none" stroke="#FF3030" strokeWidth="1.5" opacity="0.6"/>
+      {/* Plume top tuft */}
+      <ellipse cx="100" cy="11" rx="6" ry="4" fill="#FF2020" opacity="0.9"/>
+      {/* ── SWORD ── pointing down, held by both gauntlets */}
+      {/* Cross-guard */}
+      <rect x="86" y="150" width="28" height="7" rx="3.5" fill="url(#klar)" filter="url(#klgf)"/>
+      {/* Pommel skull-style */}
+      <ellipse cx="100" cy="148" rx="8" ry="6" fill="url(#klsword)" filter="url(#klgf)"/>
+      <circle cx="97" cy="146" r="1.5" fill="#3A2000" opacity="0.8"/>
+      <circle cx="103" cy="146" r="1.5" fill="#3A2000" opacity="0.8"/>
+      <path d="M95 149 Q100 151 105 149" fill="none" stroke="#3A2000" strokeWidth="1" opacity="0.6"/>
+      {/* Blade */}
+      <path d="M97 157 L95 198 Q100 200 105 198 L103 157Z" fill="url(#klsword)" filter="url(#klgf)"/>
+      {/* Blade fuller (central groove) */}
+      <path d="M100 158 L100 196" stroke="rgba(0,0,0,0.4)" strokeWidth="1.5"/>
+      {/* Blade edge shine */}
+      <path d="M97.5 158 L96 195" stroke="#EFD060" strokeWidth="0.6" opacity="0.5"/>
+      {/* ── GOLD OUTER RING ── */}
+      <circle cx="100" cy="100" r="98" fill="none" stroke="url(#klar)" strokeWidth="2.5"/>
+      <circle cx="100" cy="100" r="94" fill="none" stroke="#C9A227" strokeWidth="0.5" opacity="0.3"/>
+      {/* Corner gold sparkles */}
+      <circle cx="100" cy="4"   r="3" fill="#EFD060" opacity="0.8" filter="url(#klgf)"/>
+      <circle cx="30"  cy="22"  r="2" fill="#C9A227" opacity="0.6"/>
+      <circle cx="170" cy="22"  r="2" fill="#C9A227" opacity="0.6"/>
+      <circle cx="14"  cy="75"  r="1.5" fill="#C9A227" opacity="0.5"/>
+      <circle cx="186" cy="75"  r="1.5" fill="#C9A227" opacity="0.5"/>
+    </svg>
+  );
+}
+
+// ─── SHARED UI ──────────────────────────────────────────────────────────────
+const INP={background:C.s2,border:`1px solid ${C.bd}`,borderRadius:10,color:C.t,padding:"11px 13px",fontSize:13,boxSizing:"border-box",width:"100%"};
+function SL({ch,mt=14}){return <div style={{fontFamily:C.mo,fontSize:9,letterSpacing:"0.14em",color:C.g,textTransform:"uppercase",margin:`${mt}px 0 8px`,opacity:.8}}>{ch}</div>;}
+function Card({ch,style={}}){return <div style={{background:C.s1,border:`1px solid ${C.bd}`,borderRadius:16,overflow:"hidden",marginBottom:12,...style}}>{ch}</div>;}
+function IRow({ico,c=C.g,title,note,last=false}){
+  return<div style={{display:"flex",alignItems:"flex-start",gap:10,padding:"12px 14px",borderBottom:last?"none":`1px solid ${C.bd}`}}>
+    <div style={{width:28,height:28,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700,flexShrink:0,background:`${c}20`,color:c,border:`1px solid ${c}30`}}>{ico}</div>
+    <div><div style={{fontWeight:600,color:C.t,fontSize:13}}>{title}</div>{note&&<div style={{fontSize:11,color:C.m,marginTop:2,lineHeight:1.4}}>{note}</div>}</div>
+  </div>;
+}
+function GBtn({ch,onClick,disabled,gold=true,danger=false,style={}}){
+  const bg=danger?C.rG:gold?`linear-gradient(135deg,${C.g},${C.bD})`:C.s2;
+  const col=danger?C.r:gold?C.bg:C.m;
+  const brd=danger?`1px solid ${C.r}60`:gold?"none":`1px solid ${C.bd}`;
+  return<button onClick={onClick} disabled={disabled} style={{padding:"12px 0",borderRadius:12,border:brd,background:bg,color:col,fontWeight:700,fontSize:13,cursor:disabled?"not-allowed":"pointer",width:"100%",opacity:disabled?.55:1,boxShadow:gold&&!disabled?`0 2px 18px ${C.g}25`:"none",transition:"all .2s",...style}}>{ch}</button>;
+}
+
+// ─── MODAL ──────────────────────────────────────────────────────────────────
+function Modal({title,fields,onSave,onClose}){
+  const [v,setV]=useState(()=>fields.reduce((a,f)=>({...a,[f.key]:f.val||""}),{}));
+  return<div onClick={onClose} style={{position:"fixed",inset:0,background:"rgba(0,0,0,.85)",zIndex:300,display:"flex",alignItems:"flex-end",justifyContent:"center"}}>
+    <div onClick={e=>e.stopPropagation()} style={{background:C.s1,border:`1px solid ${C.bd}`,borderRadius:"20px 20px 0 0",width:"100%",maxWidth:520,padding:`20px 16px calc(24px + env(safe-area-inset-bottom))`,animation:"slideUp .28s ease"}}>
+      <div style={{width:36,height:4,background:C.bd,borderRadius:2,margin:"0 auto 16px"}}/>
+      <div style={{fontSize:16,fontWeight:700,color:C.t,marginBottom:14,fontFamily:C.mo,letterSpacing:"0.05em"}}>{title}</div>
+      {fields.map(f=><div key={f.key} style={{marginBottom:12}}>
+        <div style={{fontFamily:C.mo,fontSize:9,color:C.g,textTransform:"uppercase",letterSpacing:"0.12em",marginBottom:6}}>{f.label}</div>
+        {f.ta?<textarea value={v[f.key]} onChange={e=>setV(p=>({...p,[f.key]:e.target.value}))} style={{...INP,resize:"none",height:72,lineHeight:1.5}}/>
+          :<input type={f.type||"text"} value={v[f.key]} onChange={e=>setV(p=>({...p,[f.key]:e.target.value}))} style={{...INP,fontSize:f.type==="time"?22:13,textAlign:f.type==="time"?"center":"left",letterSpacing:f.type==="time"?"0.12em":"normal",color:f.type==="time"?C.gL:C.t}}/>}
+      </div>)}
+      <div style={{display:"flex",gap:8,marginTop:4}}>
+        <GBtn ch="Save Changes" onClick={()=>onSave(v)} style={{flex:2}}/>
+        <GBtn ch="Cancel" onClick={onClose} gold={false} style={{flex:1}}/>
+      </div>
+    </div>
+  </div>;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  CHECKLIST
+// ══════════════════════════════════════════════════════════════════════════════
+function ChecklistTab(){
+  const [bias,setBias]=useState("Bullish");
+  const load=k=>{try{return JSON.parse(localStorage.getItem(k))||null;}catch{return null;}};
+  const [bullR,setBullR]=useState(()=>load("bullR")||DB);
+  const [bearR,setBearR]=useState(()=>load("bearR")||DBear);
+  const [done,setDone]=useState({});
+  const [modal,setModal]=useState(null);
+  const rules=bias==="Bullish"?bullR:bearR;
+  const setRules=v=>{if(bias==="Bullish"){setBullR(v);localStorage.setItem("bullR",JSON.stringify(v));}else{setBearR(v);localStorage.setItem("bearR",JSON.stringify(v));}};
+  const cnt=rules.filter(r=>done[`${bias}-${r.id}`]).length;
+  const all=cnt===rules.length&&rules.length>0;
+  const ac=bias==="Bullish"?C.gr:C.r;
+  const saveRule=vals=>{
+    if(!vals.label.trim())return;
+    if(modal.mode==="edit")setRules(rules.map(x=>x.id===modal.item.id?{...x,...vals}:x));
+    else setRules([...rules,{id:Date.now(),step:vals.step||`STEP ${rules.length+1}`,label:vals.label,note:vals.note}]);
+    setModal(null);
+  };
+  return<div style={{padding:"14px 0 20px"}}>
+    {modal&&<Modal title={modal.mode==="edit"?"Edit Step":"Add New Step"} fields={[{key:"step",label:"Step label",val:modal.item?.step||""},{key:"label",label:"Rule text *",val:modal.item?.label||""},{key:"note",label:"Note / hint",val:modal.item?.note||"",ta:true}]} onSave={saveRule} onClose={()=>setModal(null)}/>}
+    {/* Bias toggle */}
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:16}}>
+      {["Bullish","Bearish"].map(b=><button key={b} onClick={()=>setBias(b)} style={{padding:"13px 8px",borderRadius:13,border:`1.5px solid ${bias===b?(b==="Bullish"?C.gr:C.r):C.bd}`,background:bias===b?(b==="Bullish"?`${C.gr}18`:`${C.r}16`):C.s1,color:bias===b?(b==="Bullish"?C.gr:C.r):C.m,fontWeight:700,fontSize:14,boxShadow:bias===b?`0 0 20px ${b==="Bullish"?C.gr:C.r}30`:"none",transition:"all .2s"}}>{b==="Bullish"?"▲ BULLISH":"▼ BEARISH"}</button>)}
+    </div>
+    {/* Progress */}
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16,background:C.s1,borderRadius:16,padding:"14px 16px",border:`1px solid ${C.bd}`}}>
+      <div>
+        <div style={{fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.14em",textTransform:"uppercase",marginBottom:4}}>{bias.toUpperCase()} CHECKLIST</div>
+        <div style={{fontSize:21,fontWeight:700,color:C.t}}>{all?"✅ Clear to trade":`${cnt} of ${rules.length} done`}</div>
+        <div style={{fontSize:11,color:C.m,fontFamily:C.mo,marginTop:3}}>65% WR · 1:2 RR only</div>
+      </div>
+      <svg width={64} height={64} viewBox="0 0 64 64">
+        <circle cx={32} cy={32} r={26} fill="none" stroke={C.s2} strokeWidth={4}/>
+        <circle cx={32} cy={32} r={26} fill="none" stroke={ac} strokeWidth={4} strokeLinecap="round" strokeDasharray={163.4} strokeDashoffset={rules.length?163.4-(cnt/rules.length)*163.4:163.4} style={{transition:"stroke-dashoffset .5s",transform:"rotate(-90deg)",transformOrigin:"center"}}/>
+        <text x={32} y={29} textAnchor="middle" dominantBaseline="middle" fill={C.t} fontFamily={C.mo} fontSize={13} fontWeight={700}>{cnt}/{rules.length}</text>
+        <text x={32} y={41} textAnchor="middle" dominantBaseline="middle" fill={C.m} fontFamily={C.mo} fontSize={8}>done</text>
+      </svg>
+    </div>
+    {/* Scenario guide */}
+    <Card ch={<div>
+      <div style={{padding:"9px 14px",borderBottom:`1px solid ${C.bd}`,fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.1em",textTransform:"uppercase"}}>📊 Scenario Guide</div>
+      {[["A","Asia Sweep + BOS","Cleanest — use first",C.gr],["B","Break & Retest Asia Level","Second choice",C.bL],["C","Fib 0.5 + Engulfing","Last resort — if A & B miss",C.a]].map(([s,d,sub,col])=><div key={s} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 14px",borderBottom:s==="C"?"none":`1px solid ${C.bd}`}}>
+        <div style={{width:24,height:24,borderRadius:7,background:`${col}20`,color:col,fontFamily:C.mo,fontSize:11,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",border:`1px solid ${col}40`,flexShrink:0}}>{s}</div>
+        <div><div style={{fontSize:12,fontWeight:600,color:C.t}}>{d}</div><div style={{fontSize:10,color:C.m}}>{sub}</div></div>
+      </div>)}
+    </div>}/>
+    {/* Steps */}
+    <Card ch={<div>
+      {rules.map((item,idx)=>{const key=`${bias}-${item.id}`;const chk=!!done[key];return<div key={item.id} style={{display:"flex",alignItems:"flex-start",gap:11,padding:"13px 14px",borderBottom:idx===rules.length-1?"none":`1px solid ${C.bd}`,background:chk?`${ac}0E`:"transparent",transition:"background .2s"}}>
+        <div onClick={()=>setDone(p=>({...p,[key]:!p[key]}))} style={{flexShrink:0,marginTop:2,cursor:"pointer"}}>
+          <div style={{width:24,height:24,borderRadius:7,border:`1.5px solid ${chk?ac:C.m}`,background:chk?ac:"transparent",display:"flex",alignItems:"center",justifyContent:"center",transition:"all .2s",boxShadow:chk?`0 0 12px ${ac}50`:"none"}}>
+            {chk&&<span style={{color:"#04080F",fontSize:13,fontWeight:900}}>✓</span>}
+          </div>
+        </div>
+        <div style={{flex:1,cursor:"pointer"}} onClick={()=>setDone(p=>({...p,[key]:!p[key]}))}>
+          <div style={{fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.08em",marginBottom:3}}>{item.step}</div>
+          <div style={{fontSize:13,fontWeight:500,color:chk?C.m:C.t,textDecoration:chk?"line-through":"none",lineHeight:1.45}}>{item.label}</div>
+          {item.note&&<div style={{fontSize:11,color:C.m,marginTop:3,lineHeight:1.4}}>{item.note}</div>}
+        </div>
+        <div style={{display:"flex",gap:4,flexShrink:0,marginTop:1}}>
+          <button onClick={()=>setModal({mode:"edit",item})} style={{width:28,height:28,borderRadius:8,border:`1px solid ${C.bd}`,background:C.s2,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,color:C.g}}>✏️</button>
+          <button onClick={()=>setRules(rules.filter(x=>x.id!==item.id))} style={{width:28,height:28,borderRadius:8,border:`1px solid ${C.bd}`,background:C.s2,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12}}>🗑</button>
+        </div>
+      </div>;})}
+    </div>}/>
+    <div style={{display:"flex",gap:8,marginBottom:14}}>
+      <button onClick={()=>setModal({mode:"add",item:null})} style={{flex:1,padding:12,background:`${C.g}12`,border:`1px dashed ${C.g}55`,borderRadius:12,color:C.g,fontSize:13,fontWeight:600,display:"flex",alignItems:"center",justifyContent:"center",gap:6}}><span style={{fontSize:20,lineHeight:1}}>+</span> Add Step</button>
+      <button onClick={()=>setDone({})} style={{flex:1,padding:12,background:C.s1,border:`1px solid ${C.bd}`,borderRadius:12,color:C.m,fontSize:13}}>↺ Reset</button>
+    </div>
+    {all&&<div style={{background:`${C.gr}12`,border:`1px solid ${C.gr}55`,borderRadius:16,padding:18,textAlign:"center",marginBottom:14,boxShadow:`0 0 30px ${C.gr}18`}}><div style={{fontSize:28,marginBottom:6}}>✅</div><div style={{fontSize:16,fontWeight:700,color:C.gr}}>All checks passed</div><div style={{fontSize:12,color:C.m,marginTop:4}}>Execute with confidence · 1:2 RR only · No FOMO</div></div>}
+    <div style={{textAlign:"center",fontFamily:C.mo,fontSize:9,color:C.gD,padding:"4px 0 10px",letterSpacing:"0.08em"}}>DISCIPLINE · PATIENCE · CONSISTENCY</div>
+  </div>;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  LOT CALCULATOR
+// ══════════════════════════════════════════════════════════════════════════════
+function CalcTab(){
+  const [acc,setAcc]=useState(5000);
+  const [risk,setRisk]=useState(25);
+  const [sl,setSl]=useState("11");   // string so user can type freely
+  const [pi,setPi]=useState(0);
+  const [slFocused,setSlFocused]=useState(false);
+  const p=PAIRS[pi];
+  const slNum=parseFloat(sl)||0;
+  const lot=slNum>0?risk/(slNum*p.pipVal):0;
+  const rp=((risk/acc)*100).toFixed(2);
+  const rows=[5,8,10,11,12,15,20,25,30];
+  const box={background:C.s1,border:`1px solid ${C.bd}`,borderRadius:11,overflow:"hidden",display:"flex",alignItems:"center",marginBottom:12};
+  const is={flex:1,background:"transparent",border:"none",color:C.t,fontFamily:C.mo,fontSize:18,padding:"11px 14px"};
+  return<div style={{padding:"14px 0 20px"}}>
+    <div style={{marginBottom:14}}><div style={{fontSize:22,fontWeight:700,color:C.t}}>Lot Size Calculator</div><div style={{fontSize:11,color:C.m,marginTop:3,fontFamily:C.mo}}>Pair · Account · Risk · SL → Exact lot size</div></div>
+    <SL ch="Select pair" mt={0}/>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:6,marginBottom:4}}>
+      {PAIRS.map((pr,i)=><button key={pr.name} onClick={()=>setPi(i)} style={{padding:"9px 3px",borderRadius:11,border:`1.5px solid ${pi===i?pr.color:C.bd}`,background:pi===i?`${pr.color}18`:C.s1,color:pi===i?pr.color:C.m,fontFamily:C.mo,fontSize:8,fontWeight:700,textAlign:"center",transition:"all .2s"}}><div style={{fontSize:9}}>{pr.name}</div><div style={{fontSize:7,marginTop:2,opacity:.7}}>${pr.pipVal}</div></button>)}
+    </div>
+    {[{l:`Account Size`,pre:"$",v:acc,s:setAcc},{l:`Risk Amount = ${rp}%`,pre:"$",v:risk,s:setRisk}].map(({l,pre,v,s})=><div key={l}><SL ch={l}/><div style={box}><div style={{padding:"0 12px",color:C.g,borderRight:`1px solid ${C.bd}`,lineHeight:"44px",fontFamily:C.mo,fontSize:14}}>{pre}</div><input type="number" value={v} onChange={e=>s(Number(e.target.value))} style={is}/></div></div>)}
+
+    {/* ── STOP LOSS — manual text input + +/- buttons ── */}
+    <SL ch="Stop Loss (pips) — type or use buttons"/>
+    <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:14}}>
+      <button onClick={()=>setSl(s=>String(Math.max(1,(parseFloat(s)||0)-1)))} style={{width:46,height:46,borderRadius:12,background:C.s1,border:`1px solid ${C.bd}`,color:C.t,fontSize:24,fontWeight:700,flexShrink:0}}>−</button>
+      <div style={{flex:1,background:C.s1,border:`1px solid ${slFocused?C.g:C.bd}`,borderRadius:12,display:"flex",alignItems:"center",justifyContent:"center",transition:"border .2s",boxShadow:slFocused?`0 0 0 2px ${C.g}30`:"none"}}>
+        <input type="number" value={sl} min="0" step="0.5"
+          onFocus={()=>setSlFocused(true)}
+          onBlur={()=>setSlFocused(false)}
+          onChange={e=>setSl(e.target.value)}
+          style={{...is,textAlign:"center",fontSize:28,fontWeight:700,color:C.gL,padding:"9px 8px",letterSpacing:"0.05em"}}/>
+        <span style={{color:C.m,fontFamily:C.mo,fontSize:11,paddingRight:12}}>pips</span>
+      </div>
+      <button onClick={()=>setSl(s=>String((parseFloat(s)||0)+1))} style={{width:46,height:46,borderRadius:12,background:C.s1,border:`1px solid ${C.bd}`,color:C.t,fontSize:24,fontWeight:700,flexShrink:0}}>+</button>
+    </div>
+
+    {/* Result */}
+    <div style={{background:`linear-gradient(135deg,${C.s1} 0%,#0E1E3A 100%)`,border:`1px solid ${C.g}`,borderRadius:18,padding:18,marginBottom:14,textAlign:"center",boxShadow:`0 0 32px ${C.g}18`}}>
+      <div style={{fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.14em",textTransform:"uppercase",marginBottom:8}}>Trade With</div>
+      <div style={{fontSize:52,fontWeight:700,fontFamily:C.mo,color:C.gL,textShadow:`0 0 22px ${C.g}55`,lineHeight:1}}>{slNum>0?lot.toFixed(2):"—"}</div>
+      <div style={{fontSize:13,color:C.m,marginBottom:14}}>lots on <span style={{color:p.color,fontWeight:700}}>{p.name}</span></div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+        {[{l:"Risk",v:`$${risk}`,c:C.r},{l:"Win (1:2)",v:`+$${(risk*2).toFixed(0)}`,c:C.gr},{l:"Loss",v:`-$${risk}`,c:C.r}].map(({l,v,c})=><div key={l} style={{background:"rgba(0,0,0,.3)",borderRadius:10,padding:"9px 8px",border:`1px solid ${c}25`}}><div style={{fontSize:9,color:C.m,fontFamily:C.mo,textTransform:"uppercase",marginBottom:3}}>{l}</div><div style={{fontSize:15,fontWeight:700,color:c,fontFamily:C.mo}}>{v}</div></div>)}
+      </div>
+      {slNum>0&&<div style={{marginTop:10,fontFamily:C.mo,fontSize:10,color:C.m}}>${risk} ÷ ({slNum} × ${p.pipVal}) = {lot.toFixed(2)} lots</div>}
+    </div>
+    <SL ch="Quick reference"/>
+    <Card ch={<div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",padding:"8px 14px",borderBottom:`1px solid ${C.bd}`,fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.06em"}}><span>SL pips</span><span>Lots</span><span>Win</span><span>Loss</span></div>
+      {rows.map(s=>{const l=risk/(s*p.pipVal);const cur=s===slNum;return<div key={s} style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",padding:"9px 14px",borderBottom:`1px solid ${C.bd}`,background:cur?`${C.g}12`:"transparent",fontFamily:C.mo,fontSize:12}}><span style={{color:cur?C.gL:C.m,fontWeight:cur?700:400}}>{s}</span><span style={{color:cur?C.gL:C.t,fontWeight:cur?700:400}}>{l.toFixed(2)}</span><span style={{color:C.gr}}>+${(risk*2).toFixed(0)}</span><span style={{color:C.r}}>-${risk}</span></div>;})}
+    </div>}/>
+  </div>;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  NEWS
+// ══════════════════════════════════════════════════════════════════════════════
+function NewsTab(){return<div style={{padding:"14px 0 20px"}}>
+  <div style={{marginBottom:14}}><div style={{fontSize:22,fontWeight:700,color:C.t}}>News Filter</div><div style={{fontSize:11,color:C.m,marginTop:3,fontFamily:C.mo}}>Check before every trade · avoid volatility</div></div>
+  <a href="https://www.forexfactory.com/calendar" target="_blank" rel="noreferrer" style={{textDecoration:"none",display:"block",marginBottom:10}}>
+    <div style={{background:`linear-gradient(135deg,${C.gG},${C.bG})`,border:`1.5px solid ${C.g}80`,borderRadius:18,padding:"18px 16px",display:"flex",alignItems:"center",gap:14,boxShadow:`0 4px 24px ${C.g}18`}}>
+      <div style={{width:52,height:52,borderRadius:14,background:C.gG,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0,border:`1px solid ${C.g}40`}}>📅</div>
+      <div style={{flex:1}}><div style={{fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.14em",textTransform:"uppercase",marginBottom:3}}>TAP TO OPEN LIVE CALENDAR</div><div style={{fontSize:17,fontWeight:700,color:C.t}}>ForexFactory Calendar</div><div style={{fontSize:11,color:C.m,marginTop:2}}>forexfactory.com/calendar · Free · No login</div></div>
+      <div style={{color:C.g,fontSize:26,fontWeight:700}}>›</div>
+    </div>
+  </a>
+  <a href="https://www.investing.com/economic-calendar/" target="_blank" rel="noreferrer" style={{textDecoration:"none",display:"block",marginBottom:16}}>
+    <div style={{background:C.s1,border:`1px solid ${C.bd}`,borderRadius:14,padding:"12px 16px",display:"flex",alignItems:"center",gap:12}}>
+      <div style={{width:38,height:38,borderRadius:10,background:C.bG,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20}}>📊</div>
+      <div style={{flex:1}}><div style={{fontSize:13,fontWeight:600,color:C.t}}>Investing.com Economic Calendar</div><div style={{fontSize:11,color:C.m,marginTop:1}}>Backup · filterable by impact</div></div>
+      <div style={{color:C.m,fontSize:20}}>›</div>
+    </div>
+  </a>
+  <SL ch="How to use ForexFactory" mt={0}/>
+  <Card ch={<div><IRow ico="1" c={C.g} title="Open ForexFactory Calendar" note="Tap the gold button above — opens live daily calendar"/><IRow ico="2" c={C.g} title="Filter for HIGH impact only" note="Tap Filter → turn off Low & Medium → keep only 🔴 High"/><IRow ico="3" c={C.a} title="Check your pair currencies" note="Focus on USD, GBP, EUR, JPY, AUD — your 5 pairs"/><IRow ico="4" c={C.r} title="AVOID 30 min before & after" note="Red folder in 11:00 AM–2:30 PM IST window = SKIP trade" last/></div>}/>
+  <SL ch="Always skip these events"/>
+  <Card ch={<div><IRow ico="🚫" c={C.r} title="Non-Farm Payrolls (NFP)" note="1st Friday monthly · 6:30 PM IST · Skip entire day"/><IRow ico="🚫" c={C.r} title="FOMC Rate Decision" note="~8× per year · 11:30 PM IST · Massive USD volatility"/><IRow ico="🚫" c={C.r} title="ECB / BOE / RBA / BOJ Decisions" note="All central bank rate days — avoid the entire session"/><IRow ico="⚠️" c={C.a} title="CPI / Inflation Data" note="30–60 pip spikes. Skip if within your 11AM–2:30PM window"/><IRow ico="⚠️" c={C.a} title="GDP & Employment Data" note="Quarterly — volatile. Check spread widening before entry." last/></div>}/>
+  <div style={{background:C.rG,border:`1px solid ${C.r}45`,borderRadius:14,padding:"14px 16px",marginBottom:16}}><div style={{fontFamily:C.mo,fontSize:9,color:C.r,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:5}}>⚡ Golden Rule</div><div style={{fontSize:13,color:C.t,lineHeight:1.6}}>RED folder event for your pair's currency within <strong style={{color:C.gL}}>30 min of planned entry</strong> → skip completely. The next setup is always better than a news-hit loss.</div></div>
+</div>;}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SESSIONS
+// ══════════════════════════════════════════════════════════════════════════════
+function SessionsTab({audio}){
+  const ist=useIST();
+  const hh=ist.getHours().toString().padStart(2,"0");
+  const mm=ist.getMinutes().toString().padStart(2,"0");
+  const ss=ist.getSeconds().toString().padStart(2,"0");
+  const istH=ist.getHours()+ist.getMinutes()/60;
+  const days=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+  const [winOpen,setWinOpen]=useState(()=>localStorage.getItem("wO")||"11:00");
+  const [winClose,setWinClose]=useState(()=>localStorage.getItem("wC")||"14:30");
+  const [timeModal,setTimeModal]=useState(null);
+  const [alarmT,setAlarmT]=useState(()=>localStorage.getItem("alT")||"11:00");
+  const [alarmOn,setAlarmOn]=useState(false);
+  const [alarmFired,setAlarmFired]=useState(false);
+  const [phase,setPhase]=useState("work");
+  const [secs,setSecs]=useState(25*60);
+  const [running,setRunning]=useState(false);
+  const pomRef=useRef(null);
+  const tickN=useRef(0);
+  const prevSec=useRef(-1);
+  const pt=s=>{const[h,m]=s.split(":").map(Number);return h+m/60;};
+  const woH=pt(winOpen),wcH=pt(winClose);
+  const inWin=istH>=woH&&istH<wcH;
+  // Alarm check
+  useEffect(()=>{
+    if(!alarmOn||alarmFired)return;
+    const cs=ist.getSeconds();if(cs===prevSec.current)return;prevSec.current=cs;
+    const[ah,am]=alarmT.split(":").map(Number);
+    if(ist.getHours()===ah&&ist.getMinutes()===am&&cs===0){setAlarmFired(true);audio.alarm();try{new Notification("🔔 Trading Time!",{body:"Open your charts — check Asia levels."});}catch(e){}}
+  });
+  // Pomodoro — uses setInterval so it keeps running even if screen dims
+  useEffect(()=>{
+    if(running){
+      pomRef.current=setInterval(()=>{
+        tickN.current++;audio.tick(tickN.current%2===0);
+        setSecs(s=>{if(s<=1){audio.done();if(phase==="work"){setPhase("break");return 5*60;}else{setPhase("work");return 25*60;}}return s-1;});
+      },1000);
+    }else clearInterval(pomRef.current);
+    return()=>clearInterval(pomRef.current);
+  },[running,phase]);
+  // Handle Page Visibility — resume tick when tab becomes visible
+  useEffect(()=>{
+    const onVis=()=>{if(document.visibilityState==="visible"&&running){clearInterval(pomRef.current);pomRef.current=setInterval(()=>{tickN.current++;audio.tick(tickN.current%2===0);setSecs(s=>{if(s<=1){audio.done();if(phase==="work"){setPhase("break");return 5*60;}else{setPhase("work");return 25*60;}}return s-1;});},1000);}};
+    document.addEventListener("visibilitychange",onVis);
+    return()=>document.removeEventListener("visibilitychange",onVis);
+  },[running,phase]);
+  const pm=Math.floor(secs/60).toString().padStart(2,"0");
+  const ps=(secs%60).toString().padStart(2,"0");
+  const ppct=phase==="work"?((25*60-secs)/(25*60))*100:((5*60-secs)/(5*60))*100;
+  const pc=phase==="work"?C.g:C.bL;
+  let wSt,wC2,wSub;
+  if(inWin){const ml=Math.floor((wcH-istH)*60);wSt=`🟢 OPEN · ${ml} min left`;wC2=C.gr;wSub="Look for setups now — stay disciplined";}
+  else if(istH<woH){wSt=`⏳ Opens in ${Math.floor((woH-istH)*60)} min`;wC2=C.a;wSub="Prepare charts. Mark Asia High & Low.";}
+  else{wSt="🔴 Closed for today";wC2=C.r;wSub="No more trades. Review your journal.";}
+  const SESS=[
+    {name:"Tokyo",  open:"5:30 AM", close:"11:30 AM",oH:5.5, cH:11.5,color:C.a},
+    {name:"London", open:"11:30 AM",close:"7:30 PM", oH:11.5,cH:19.5,color:C.bL},
+    {name:"New York",open:"6:30 PM",close:"1:30 AM", oH:18.5,cH:25.5,color:C.gr},
+    {name:"Sydney", open:"3:30 AM", close:"9:30 AM", oH:3.5, cH:9.5, color:"#A78BFA"},
+  ];
+  const isAct=s=>s.name==="New York"?istH>=18.5||istH<1.5:istH>=s.oH&&istH<s.cH;
+  return<div style={{padding:"14px 0 20px"}}>
+    {timeModal&&<Modal title={timeModal==="alarm"?"Edit Alarm Time":timeModal==="open"?"Edit Window Open":"Edit Window Close"} fields={[{key:"t",label:"Time (IST)",val:timeModal==="alarm"?alarmT:timeModal==="open"?winOpen:winClose,type:"time"}]} onSave={v=>{if(timeModal==="open"){setWinOpen(v.t);localStorage.setItem("wO",v.t);}else if(timeModal==="close"){setWinClose(v.t);localStorage.setItem("wC",v.t);}else{setAlarmT(v.t);localStorage.setItem("alT",v.t);setAlarmOn(false);setAlarmFired(false);}setTimeModal(null);}} onClose={()=>setTimeModal(null)}/>}
+    {/* Clock */}
+    <div style={{textAlign:"center",padding:"16px 0 10px"}}>
+      <div style={{fontSize:50,fontWeight:700,fontFamily:C.mo,color:C.t,letterSpacing:"0.04em",lineHeight:1,textShadow:`0 0 30px ${C.g}28`}}>{hh}:{mm}:{ss}</div>
+      <div style={{fontSize:12,color:C.m,fontFamily:C.mo,marginTop:5}}>{ist.toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",year:"numeric"})} IST</div>
+      <div style={{fontSize:14,color:C.gL,fontFamily:C.mo,marginTop:3,fontWeight:500}}>{days[ist.getDay()]}</div>
+    </div>
+    {/* Window */}
+    <div style={{background:inWin?`${C.gr}12`:C.s1,border:`1.5px solid ${wC2}55`,borderRadius:18,padding:16,marginBottom:14,boxShadow:inWin?`0 0 30px ${C.gr}15`:"none",transition:"all .3s"}}>
+      <div style={{fontFamily:C.mo,fontSize:9,color:C.g,letterSpacing:"0.14em",textTransform:"uppercase",marginBottom:6}}>🎯 YOUR TRADING WINDOW (IST)</div>
+      <div style={{fontSize:20,fontWeight:700,fontFamily:C.mo,color:wC2,marginBottom:5}}>{wSt}</div>
+      <div style={{fontSize:12,color:C.m,marginBottom:14}}>{wSub}</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {[{l:"Opens",v:winOpen,k:"open",c:C.gr},{l:"Closes",v:winClose,k:"close",c:C.r}].map(({l,v,k,c})=><div key={k} style={{background:"rgba(0,0,0,.25)",borderRadius:12,padding:"12px",display:"flex",alignItems:"center",justifyContent:"space-between",border:`1px solid ${c}30`}}>
+          <div><div style={{fontFamily:C.mo,fontSize:9,color:C.m,textTransform:"uppercase",marginBottom:2}}>{l}</div><div style={{fontSize:24,fontWeight:700,color:c,fontFamily:C.mo}}>{v}</div></div>
+          <button onClick={()=>setTimeModal(k)} style={{background:"none",border:`1px solid ${C.bd}`,borderRadius:8,padding:"6px 9px",color:C.g,fontSize:14}}>✏️</button>
+        </div>)}
+      </div>
+    </div>
+    {/* Alarm */}
+    <SL ch="⏰ Trading Alarm" mt={0}/>
+    <Card ch={<div style={{padding:16}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+        <div><div style={{fontSize:14,fontWeight:600,color:C.t}}>Alert me when it's time</div><div style={{fontSize:11,color:C.m,marginTop:2}}>Sound + notification reminder</div></div>
+        <div style={{display:"flex",alignItems:"center",gap:8}}>
+          <div style={{fontFamily:C.mo,fontSize:22,color:alarmOn?C.gL:C.m,fontWeight:700}}>{alarmT}</div>
+          <button onClick={()=>setTimeModal("alarm")} style={{background:"none",border:`1px solid ${C.bd}`,borderRadius:8,padding:"5px 9px",color:C.g,fontSize:14}}>✏️</button>
+        </div>
+      </div>
+      {alarmFired&&<div style={{background:`${C.gr}15`,border:`1px solid ${C.gr}60`,borderRadius:10,padding:"10px 12px",textAlign:"center",marginBottom:10}}><div style={{color:C.gr,fontWeight:700,fontSize:14}}>🔔 It's time! Open your charts now.</div></div>}
+      {alarmOn&&!alarmFired&&<div style={{background:C.aG,borderRadius:10,padding:"9px 12px",textAlign:"center",marginBottom:10}}><div style={{color:C.a,fontWeight:600,fontSize:13}}>⏳ Alarm set for {alarmT} IST · Go focus on other things</div></div>}
+      <div style={{display:"flex",gap:8}}>
+        <button onClick={()=>{if(!alarmOn)try{Notification.requestPermission();}catch(e){}setAlarmOn(a=>!a);setAlarmFired(false);}} style={{flex:1,padding:12,background:alarmOn?C.rG:C.gG,border:`1px solid ${alarmOn?C.r:C.g}60`,borderRadius:10,color:alarmOn?C.r:C.g,fontWeight:700,fontSize:13}}>{alarmOn?"🔕 Cancel Alarm":"🔔 Set Alarm"}</button>
+        <button onClick={()=>audio.chime()} style={{padding:"12px 14px",background:C.s2,border:`1px solid ${C.bd}`,borderRadius:10,color:C.m,fontSize:13}}>🔊 Test</button>
+      </div>
+    </div>}/>
+    {/* Pomodoro */}
+    <SL ch="🍅 Pomodoro Focus Timer"/>
+    <Card ch={<div style={{padding:20,textAlign:"center"}}>
+      <div style={{fontFamily:C.mo,fontSize:9,color:pc,letterSpacing:"0.16em",textTransform:"uppercase",marginBottom:12}}>{phase==="work"?"🎯 FOCUS — WATCH YOUR CHARTS":"☕ BREAK — STEP AWAY FROM SCREEN"}</div>
+      <div style={{position:"relative",display:"inline-block",marginBottom:10}}>
+        <svg width={160} height={160} viewBox="0 0 160 160">
+          <circle cx={80} cy={80} r={70} fill="none" stroke={C.s2} strokeWidth={7}/>
+          <circle cx={80} cy={80} r={70} fill="none" stroke={pc} strokeWidth={7} strokeLinecap="round" strokeDasharray={439.8} strokeDashoffset={439.8*(1-ppct/100)} style={{transform:"rotate(-90deg)",transformOrigin:"center",transition:"stroke-dashoffset .8s"}}/>
+        </svg>
+        <div style={{position:"absolute",inset:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+          <div style={{fontSize:44,fontWeight:700,fontFamily:C.mo,color:C.t,lineHeight:1,textShadow:`0 0 20px ${pc}50`}}>{pm}:{ps}</div>
+          <div style={{fontSize:11,color:C.m,fontFamily:C.mo,marginTop:5}}>{phase==="work"?"25 min focus":"5 min break"}</div>
+        </div>
+      </div>
+      {/* iOS screen-off note */}
+      <div style={{fontSize:10,color:running?pc:C.m,fontFamily:C.mo,marginBottom:14,minHeight:18,letterSpacing:"0.04em"}}>
+        {running?(phase==="work"?"🎵 Tick tock... Timer runs even with screen off":"🎵 Rest — timer keeps running in background"):"Tap Start · timer continues when screen locks"}
+      </div>
+      <div style={{display:"flex",gap:10,justifyContent:"center"}}>
+        <button onClick={()=>setRunning(r=>!r)} style={{padding:"13px 36px",background:running?C.rG:`linear-gradient(135deg,${C.g},${C.bD})`,border:`1px solid ${running?C.r:C.g}80`,borderRadius:14,color:running?C.r:C.bg,fontWeight:700,fontSize:16,boxShadow:running?"none":`0 4px 20px ${C.g}30`}}>{running?"⏸ Pause":"▶ Start"}</button>
+        <button onClick={()=>{setRunning(false);setSecs(25*60);setPhase("work");tickN.current=0;}} style={{padding:"13px 16px",background:C.s2,border:`1px solid ${C.bd}`,borderRadius:14,color:C.m,fontSize:16}}>↺</button>
+      </div>
+      <div style={{marginTop:14,display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        {[{l:"Focus Phase",v:"25 min",c:C.g},{l:"Break Phase",v:"5 min",c:C.bL}].map(({l,v,c})=><div key={l} style={{background:C.s2,borderRadius:10,padding:"9px 12px"}}><div style={{fontFamily:C.mo,fontSize:9,color:C.m,textTransform:"uppercase"}}>{l}</div><div style={{fontSize:15,fontWeight:700,color:c,marginTop:3,fontFamily:C.mo}}>{v}</div></div>)}
+      </div>
+    </div>}/>
+    {/* Sessions grid */}
+    <SL ch="Forex sessions (IST)"/>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:14}}>
+      {SESS.map(s=>{const act=isAct(s);return<div key={s.name} style={{background:act?`${s.color}16`:C.s1,border:`1px solid ${act?s.color:C.bd}`,borderRadius:14,padding:13,position:"relative",transition:"all .3s",boxShadow:act?`0 0 18px ${s.color}20`:"none"}}>
+        {act&&<div style={{position:"absolute",top:11,right:11,width:8,height:8,borderRadius:"50%",background:s.color,animation:"pulse 1.5s infinite"}}/>}
+        <div style={{fontSize:13,fontWeight:700,color:act?s.color:C.t,marginBottom:3}}>{s.name}</div>
+        <div style={{fontSize:10,color:C.m,fontFamily:C.mo}}>{s.open} – {s.close}</div>
+        <div style={{fontSize:10,fontFamily:C.mo,marginTop:6,fontWeight:700,color:act?s.color:C.m}}>{act?"● LIVE":"CLOSED"}</div>
+      </div>;})}
+    </div>
+    <SL ch="Key times for your strategy"/>
+    <Card ch={<div><IRow ico="⚡" c={C.g} title={`Window: ${winOpen} – ${winClose} IST`} note="Edit using the ✏️ buttons above"/><IRow ico="→" c={C.bL} title="Asia closes / London opens" note="11:30 AM IST — start watching sweep setups"/><IRow ico="★" c={C.g} title="Prime entry (highest WR)" note="1:00 PM – 1:30 PM IST — Asia+London crossover"/><IRow ico="✕" c={C.r} title="Hard cutoff — no more trades" note={`${winClose} IST — close charts, log your journal`}/><IRow ico="!" c={C.r} title="NFP day (1st Friday monthly)" note="6:30 PM IST release · Skip ALL trades that day" last/></div>}/>
+  </div>;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  AI TAB
+// ══════════════════════════════════════════════════════════════════════════════
+function AITab(){
+  const [sub,setSub]=useState("coach");
+  const [apiKey,setApiKey]=useState(()=>localStorage.getItem("apiKey")||"");
+  const [showKey,setShowKey]=useState(false);
+  const ist=useIST();
+  const istStr=ist.toLocaleTimeString("en-IN",{timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit"});
+  const api=async(messages,tools=null)=>{
+    if(!apiKey)throw new Error("NO_KEY");
+    const body={model:"claude-sonnet-4-20250514",max_tokens:1000,messages};
+    if(tools)body.tools=tools;
+    const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json","x-api-key":apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error(`API ${r.status}`);
+    const d=await r.json();
+    return d.content?.filter(b=>b.type==="text").map(b=>b.text).join("\n")||"No response.";
+  };
+  // Coach
+  const [cBias,setCBias]=useState("Bullish");const [cPair,setCPair]=useState("GBP/USD");const [cScen,setCScen]=useState("A");const [cWR,setCWR]=useState(65);const [cRes,setCRes]=useState("");const [cLoad,setCLoad]=useState(false);
+  // Analysis
+  const [aPair,setAPair]=useState("GBP/USD");const [aRes,setARes]=useState("");const [aLoad,setALoad]=useState(false);
+  // Chat
+  const [msgs,setMsgs]=useState([]);const [input,setInput]=useState("");const [chatLoad,setChatLoad]=useState(false);const endRef=useRef(null);
+  useEffect(()=>endRef.current?.scrollIntoView({behavior:"smooth"}),[msgs]);
+  const doCoach=async()=>{setCLoad(true);setCRes("");const sd=cScen==="A"?"Asia Sweep+BOS on 5M":cScen==="B"?"Asia Break & Retest+BOS on 5M":"Fib 0.5 tap+engulfing on 5M";try{const t=await api([{role:"user",content:`Expert ICT/SMC forex coach. Trader: ${cBias} 4H, ${cPair}, Scenario ${cScen} (${sd}), WR ${cWR}%, 1:2 RR, IST 11AM-2:30PM. Give exactly 4 specific tips using ICT/SMC terms. 1-2 sentences each, numbered 1-4. End with one bold WARNING. Direct, professional.`}]);setCRes(t);}catch(e){setCRes(e.message==="NO_KEY"?"⚠️ Enter Anthropic API key below.":"⚠️ "+e.message);}setCLoad(false);};
+  const doAnal=async()=>{setALoad(true);setARes("");try{const t=await api([{role:"user",content:`Expert forex analyst (ICT/SMC). IST time: ${istStr}. Search web for current ${aPair} conditions + today's news. Answer: 1)TREND direction 2)Is London active now? 3)Which scenario most likely: A(sweep+BOS), B(break&retest), C(Fib0.5)? 4)News risks today? 5)VERDICT: LOOK/WAIT/SKIP + one-line reason. Be specific using ICT/SMC terms.`}],[{type:"web_search_20250305",name:"web_search"}]);setARes(t);}catch(e){setARes(e.message==="NO_KEY"?"⚠️ Enter Anthropic API key below.":"⚠️ "+e.message);}setALoad(false);};
+  const sendChat=async()=>{if(!input.trim()||chatLoad)return;const q=input.trim();setInput("");setChatLoad(true);const hist=[...msgs,{role:"user",content:q}];setMsgs(hist);const sys=`Helpful AI for a forex trader (SMC/ICT strategy, 65%WR, 1:2RR, IST 11AM-2:30PM). Current IST: ${istStr}. Answer anything — forex, strategy, news, psychology, general topics.`;try{const t=await api([{role:"user",content:sys+"\n\nQ: "+q},...hist.slice(-6).map(m=>({role:m.role,content:m.content}))].slice(0,9));setMsgs(p=>[...p,{role:"assistant",content:t}]);}catch(e){setMsgs(p=>[...p,{role:"assistant",content:"⚠️ "+(e.message==="NO_KEY"?"Enter API key below.":e.message)}]);}setChatLoad(false);};
+  const noKey=!apiKey;
+  const sel={...INP,marginTop:4};
+  return<div style={{padding:"14px 0 20px"}}>
+    {/* Sub tabs */}
+    <div style={{display:"flex",background:C.s1,borderRadius:14,padding:4,marginBottom:16,border:`1px solid ${C.bd}`}}>
+      {[["coach","🎓 Coach"],["analysis","📡 Analysis"],["chat","💬 Chat"]].map(([k,l])=><button key={k} onClick={()=>setSub(k)} style={{flex:1,padding:"10px 4px",borderRadius:11,border:"none",background:sub===k?`linear-gradient(135deg,${C.gG},${C.bG})`:"transparent",color:sub===k?C.t:C.m,fontWeight:sub===k?700:400,fontSize:12,transition:"all .2s",boxShadow:sub===k?`inset 0 0 0 1px ${C.bd}`:"none"}}>{l}</button>)}
+    </div>
+    {/* API Key */}
+    {noKey&&<div style={{background:C.aG,border:`1px solid ${C.a}50`,borderRadius:14,padding:"12px 14px",marginBottom:14}}><div style={{fontFamily:C.mo,fontSize:9,color:C.a,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:4}}>⚙️ API Key Required</div><div style={{fontSize:12,color:C.t,lineHeight:1.5,marginBottom:8}}>Get your free key at <span style={{color:C.bL}}>console.anthropic.com</span> then paste it here.</div><div style={{display:"flex",gap:8}}><input type={showKey?"text":"password"} placeholder="sk-ant-..." value={apiKey} onChange={e=>{setApiKey(e.target.value);localStorage.setItem("apiKey",e.target.value);}} style={{...INP,flex:1,fontSize:12}}/><button onClick={()=>setShowKey(s=>!s)} style={{padding:"0 12px",background:C.s2,border:`1px solid ${C.bd}`,borderRadius:10,color:C.m,fontSize:12}}>{showKey?"🙈":"👁"}</button></div></div>}
+    {apiKey&&<div style={{background:C.grG,border:`1px solid ${C.gr}50`,borderRadius:12,padding:"9px 14px",marginBottom:12,display:"flex",alignItems:"center",justifyContent:"space-between"}}><span style={{fontSize:12,color:C.gr}}>✅ API key saved</span><button onClick={()=>{setApiKey("");localStorage.removeItem("apiKey");}} style={{fontSize:11,color:C.r,background:"none",border:"none"}}>Remove</button></div>}
+
+    {/* Coach */}
+    {sub==="coach"&&<div><div style={{fontSize:20,fontWeight:700,color:C.t,marginBottom:4}}>Strategy Coach 🎓</div><div style={{fontSize:11,color:C.m,fontFamily:C.mo,marginBottom:14}}>Personalised ICT/SMC tips for your exact setup</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:14}}>
+        {[{l:"Bias",v:cBias,s:setCBias,o:["Bullish","Bearish"]},{l:"Pair",v:cPair,s:setCPair,o:PAIRS.map(p=>p.name)},{l:"Scenario",v:cScen,s:setCScen,o:[["A","A — Asia Sweep"],["B","B — Break & Retest"],["C","C — Fib 0.5"]]},{l:"Win Rate %",v:cWR,s:setCWR,num:true}].map(({l,v,s,o,num})=><div key={l}><div style={{fontFamily:C.mo,fontSize:9,color:C.g,textTransform:"uppercase",letterSpacing:"0.08em"}}>{l}</div>{num?<input type="number" value={v} min={30} max={90} onChange={e=>s(Number(e.target.value))} style={sel}/>:<select value={v} onChange={e=>s(e.target.value)} style={sel}>{(o||[]).map(opt=>Array.isArray(opt)?<option key={opt[0]} value={opt[0]}>{opt[1]}</option>:<option key={opt}>{opt}</option>)}</select>}</div>)}
+      </div>
+      <GBtn ch={cLoad?"⏳ Analysing...":"⚡ Get Strategy Tips"} onClick={doCoach} disabled={cLoad}/>
+      {cRes&&<div style={{marginTop:12,background:C.s1,border:`1px solid ${C.g}40`,borderRadius:14,padding:16,maxHeight:280,overflowY:"auto"}}><pre style={{color:C.t,fontFamily:C.f,fontSize:13,whiteSpace:"pre-wrap",margin:0,lineHeight:1.7}}>{cRes}</pre></div>}
+    </div>}
+
+    {/* Analysis */}
+    {sub==="analysis"&&<div><div style={{fontSize:20,fontWeight:700,color:C.t,marginBottom:4}}>Live Analysis 📡</div><div style={{fontSize:11,color:C.m,fontFamily:C.mo,marginBottom:12}}>AI searches live data → LOOK / WAIT / SKIP verdict</div>
+      <div style={{background:C.bG,border:`1px solid ${C.bL}44`,borderRadius:12,padding:"10px 13px",marginBottom:14,fontSize:12,color:C.bL,lineHeight:1.5}}>ℹ️ AI will search live {aPair} news + price action → trade verdict for right now.</div>
+      <SL ch="Select pair" mt={0}/>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:6,marginBottom:12}}>
+        {PAIRS.map(p=><button key={p.name} onClick={()=>setAPair(p.name)} style={{padding:"9px 3px",borderRadius:10,border:`1.5px solid ${aPair===p.name?p.color:C.bd}`,background:aPair===p.name?`${p.color}18`:C.s1,color:aPair===p.name?p.color:C.m,fontFamily:C.mo,fontSize:8,fontWeight:700}}>{p.name}</button>)}
+      </div>
+      <div style={{background:C.s1,border:`1px solid ${C.bd}`,borderRadius:12,padding:"11px 14px",marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontFamily:C.mo,fontSize:9,color:C.m,textTransform:"uppercase"}}>Current IST</span><span style={{fontSize:18,fontWeight:700,color:C.gL,fontFamily:C.mo}}>{istStr}</span></div>
+      <button onClick={doAnal} disabled={aLoad} style={{width:"100%",padding:14,background:aLoad?C.s2:`linear-gradient(135deg,${C.b},${C.bD})`,border:"none",borderRadius:13,color:aLoad?C.m:"#fff",fontWeight:700,fontSize:14,marginBottom:12,boxShadow:aLoad?"none":"0 4px 20px rgba(30,95,194,.35)",transition:"all .2s"}}>{aLoad?"🔍 Searching live data...":"📡 Analyse "+aPair+" Right Now"}</button>
+      {aLoad&&<div style={{textAlign:"center",padding:"16px 0",color:C.m,fontSize:12,fontFamily:C.mo}}>Searching {aPair} news · checking session · building verdict...</div>}
+      {aRes&&!aLoad&&<div style={{background:C.s1,border:`1px solid ${C.bL}40`,borderRadius:14,padding:16,maxHeight:400,overflowY:"auto"}}><div style={{fontFamily:C.mo,fontSize:9,color:C.bL,letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:10}}>📡 {aPair} — {istStr} IST</div><pre style={{color:C.t,fontFamily:C.f,fontSize:13,whiteSpace:"pre-wrap",margin:0,lineHeight:1.75}}>{aRes}</pre></div>}
+    </div>}
+
+    {/* Chat */}
+    {sub==="chat"&&<div><div style={{fontSize:20,fontWeight:700,color:C.t,marginBottom:4}}>Ask Anything 💬</div><div style={{fontSize:11,color:C.m,fontFamily:C.mo,marginBottom:12}}>Forex · Strategy · News · Psychology · Anything</div>
+      <div style={{background:C.s1,border:`1px solid ${C.bd}`,borderRadius:16,height:360,overflowY:"auto",padding:12,marginBottom:10,display:"flex",flexDirection:"column",gap:10}}>
+        {msgs.length===0&&<div style={{textAlign:"center",color:C.m,paddingTop:60}}><div style={{fontSize:38,marginBottom:10}}>💬</div><div style={{fontWeight:700,fontSize:14,color:C.t,marginBottom:6}}>Ask me anything!</div><div style={{fontSize:11,color:C.m}}>Strategy · Forex · News · Psychology<br/>Risk management · Anything else</div></div>}
+        {msgs.map((m,i)=><div key={i} style={{display:"flex",justifyContent:m.role==="user"?"flex-end":"flex-start"}}>
+          <div style={{maxWidth:"84%",padding:"10px 13px",borderRadius:m.role==="user"?"16px 16px 4px 16px":"16px 16px 16px 4px",background:m.role==="user"?`linear-gradient(135deg,${C.g},${C.gD})`:C.s2,color:m.role==="user"?C.bg:C.t,fontSize:13,lineHeight:1.6,boxShadow:m.role==="user"?`0 2px 12px ${C.g}28`:"none"}}><pre style={{margin:0,whiteSpace:"pre-wrap",fontFamily:C.f}}>{m.content}</pre></div>
+        </div>)}
+        {chatLoad&&<div style={{display:"flex",justifyContent:"flex-start"}}><div style={{background:C.s2,borderRadius:"16px 16px 16px 4px",padding:"10px 14px",color:C.m,fontSize:13}}>⏳ Thinking...</div></div>}
+        <div ref={endRef}/>
+      </div>
+      <div style={{display:"flex",gap:8}}>
+        <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sendChat();}}} placeholder="Type your question..." style={{flex:1,background:C.s1,border:`1px solid ${C.bd}`,borderRadius:14,padding:"13px 15px",color:C.t,fontSize:13,outline:"none"}}/>
+        <button onClick={sendChat} disabled={chatLoad||!input.trim()} style={{padding:"13px 18px",background:chatLoad||!input.trim()?C.s2:`linear-gradient(135deg,${C.g},${C.bD})`,border:"none",borderRadius:14,color:chatLoad||!input.trim()?C.m:C.bg,fontWeight:700,fontSize:19,flexShrink:0}}>↑</button>
+      </div>
+      {msgs.length>0&&<button onClick={()=>setMsgs([])} style={{width:"100%",marginTop:8,padding:9,background:"none",border:`1px solid ${C.bd}`,borderRadius:11,color:C.m,fontSize:12}}>Clear conversation</button>}
+    </div>}
+  </div>;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  JOURNAL
+// ══════════════════════════════════════════════════════════════════════════════
+function JournalTab(){
+  const [trades,setTrades]=useState(()=>{try{return JSON.parse(localStorage.getItem("trades"))||[];}catch{return [];}});
+  const [wl,setWl]=useState("");
+  const [form,setForm]=useState({pair:"GBP/USD",pnl:"",date:"",sess:"London",notes:""});
+  const save=()=>{if(!wl)return alert("Select Win or Loss");if(!form.pnl)return alert("Enter P&L");const t={id:Date.now(),wl,...form,pnl:parseFloat(form.pnl)};const next=[t,...trades];setTrades(next);localStorage.setItem("trades",JSON.stringify(next));setWl("");setForm(f=>({...f,pnl:"",notes:""}));};
+  const del=id=>{const next=trades.filter(t=>t.id!==id);setTrades(next);localStorage.setItem("trades",JSON.stringify(next));};
+  const wins=trades.filter(t=>t.wl==="W").length;
+  const pl=trades.reduce((s,t)=>s+t.pnl,0);
+  const wr=trades.length>0?Math.round(wins/trades.length*100):0;
+  return<div style={{padding:"14px 0 20px"}}>
+    <div style={{marginBottom:14}}><div style={{fontSize:22,fontWeight:700,color:C.t}}>Trade Journal</div><div style={{fontSize:11,color:C.m,marginTop:3,fontFamily:C.mo}}>Log every trade — review weekly for patterns</div></div>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:16}}>
+      {[{l:"Trades",v:trades.length,c:C.gL},{l:"Win Rate",v:`${wr}%`,c:wr>=55?C.gr:wr>=40?C.a:C.r},{l:"P&L",v:`${pl>=0?"+":""}$${pl.toFixed(0)}`,c:pl>=0?C.gr:C.r}].map(({l,v,c})=><div key={l} style={{background:`linear-gradient(135deg,${C.s1},${C.s2})`,border:`1px solid ${C.bd}`,borderRadius:14,padding:"13px 10px",textAlign:"center"}}><div style={{fontFamily:C.mo,fontSize:8,color:C.m,textTransform:"uppercase",letterSpacing:"0.1em",marginBottom:5}}>{l}</div><div style={{fontSize:22,fontWeight:700,color:c,fontFamily:C.mo}}>{v}</div></div>)}
+    </div>
+    <SL ch="Log a trade" mt={0}/>
+    <Card ch={<div style={{padding:15}}>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+        <button onClick={()=>setWl("W")} style={{padding:12,borderRadius:11,border:`1.5px solid ${wl==="W"?C.gr:C.bd}`,background:wl==="W"?`${C.gr}18`:C.s2,color:wl==="W"?C.gr:C.m,fontWeight:700,fontSize:14,boxShadow:wl==="W"?`0 0 16px ${C.gr}25`:"none"}}>✅ WIN</button>
+        <button onClick={()=>setWl("L")} style={{padding:12,borderRadius:11,border:`1.5px solid ${wl==="L"?C.r:C.bd}`,background:wl==="L"?`${C.r}15`:C.s2,color:wl==="L"?C.r:C.m,fontWeight:700,fontSize:14,boxShadow:wl==="L"?`0 0 16px ${C.r}25`:"none"}}>❌ LOSS</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
+        <select value={form.pair} onChange={e=>setForm(f=>({...f,pair:e.target.value}))} style={INP}>{PAIRS.map(p=><option key={p.name}>{p.name}</option>)}</select>
+        <input type="number" placeholder="P&L ($)" value={form.pnl} onChange={e=>setForm(f=>({...f,pnl:e.target.value}))} style={INP}/>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
+        <input type="date" value={form.date} onChange={e=>setForm(f=>({...f,date:e.target.value}))} style={INP}/>
+        <select value={form.sess} onChange={e=>setForm(f=>({...f,sess:e.target.value}))} style={INP}>{["Asia+London","London","NY"].map(s=><option key={s}>{s}</option>)}</select>
+      </div>
+      <input placeholder="Notes (optional)" value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))} style={{...INP,marginBottom:10}}/>
+      <GBtn ch="Save Trade" onClick={save}/>
+    </div>}/>
+    {trades.length===0?<div style={{textAlign:"center",padding:"32px 0",color:C.m,fontFamily:C.mo,fontSize:12}}>📭 No trades logged yet.<br/>Every trade counts — log them all.</div>
+      :trades.slice(0,40).map(t=><div key={t.id} style={{background:C.s1,border:`1px solid ${C.bd}`,borderRadius:14,padding:"12px 14px",marginBottom:8,display:"flex",alignItems:"flex-start",gap:10}}>
+        <div style={{width:32,height:32,borderRadius:9,background:t.wl==="W"?`${C.gr}18`:`${C.r}15`,color:t.wl==="W"?C.gr:C.r,fontFamily:C.mo,fontWeight:700,fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,border:`1px solid ${t.wl==="W"?C.gr:C.r}40`}}>{t.wl}</div>
+        <div style={{flex:1}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontSize:14,fontWeight:700,color:C.t}}>{t.pair}</span><span style={{fontSize:15,fontWeight:700,color:t.pnl>=0?C.gr:C.r,fontFamily:C.mo}}>{t.pnl>=0?"+":""}{t.pnl.toFixed(0)}$</span></div><div style={{fontSize:11,color:C.m,marginTop:2}}>{t.date} · {t.sess}</div>{t.notes&&<div style={{fontSize:11,color:C.m,marginTop:3,lineHeight:1.4}}>{t.notes}</div>}</div>
+        <button onClick={()=>del(t.id)} style={{background:"none",border:"none",fontSize:16,padding:"2px 4px",color:C.m}}>🗑</button>
+      </div>)}
+  </div>;
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ROOT APP
+// ══════════════════════════════════════════════════════════════════════════════
+const TABS=[{k:"check",l:"Checklist",i:"✅"},{k:"calc",l:"Lot Calc",i:"⚖️"},{k:"news",l:"News",i:"📰"},{k:"sess",l:"Sessions",i:"🕐"},{k:"ai",l:"AI",i:"🤖"},{k:"journal",l:"Journal",i:"📓"}];
+
+function App(){
+  const [tab,setTab]=useState("check");
+  const ist=useIST();
+  const hh=ist.getHours().toString().padStart(2,"0");
+  const mm=ist.getMinutes().toString().padStart(2,"0");
+  const ctxRef=useSilentKeepAlive();
+  const audio=useAudio(ctxRef);
+  return<div style={{minHeight:"100vh",minHeight:"100dvh",background:C.bg,fontFamily:C.f,color:C.t,paddingBottom:"calc(68px + env(safe-area-inset-bottom))"}}>
+    <style>{`
+      @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap');
+      *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+      input,select,textarea{-webkit-appearance:none;outline:none}
+      @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.65)}}
+      @keyframes slideUp{from{transform:translateY(100%);opacity:0}to{transform:translateY(0);opacity:1}}
+      ::-webkit-scrollbar{width:3px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#7A5810;border-radius:2px}
+    `}</style>
+    {/* Header */}
+    <div style={{position:"sticky",top:0,zIndex:50,background:"rgba(4,8,15,0.96)",backdropFilter:"blur(18px)",WebkitBackdropFilter:"blur(18px)",borderBottom:`1px solid ${C.bd}`,padding:`calc(env(safe-area-inset-top) + 12px) 16px 12px`}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <div style={{width:42,height:42,flexShrink:0,borderRadius:12,overflow:"hidden"}}><KnightLogo size={42}/></div>
+          <div>
+            <div style={{fontSize:16,fontWeight:700,background:`linear-gradient(90deg,${C.gL},${C.bL})`,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",letterSpacing:"0.02em",lineHeight:1}}>SMC Trade Pro</div>
+            <div style={{fontFamily:C.mo,fontSize:8,color:C.g,letterSpacing:"0.12em",marginTop:2,opacity:.85}}>ASIA SWEEP STRATEGY</div>
+          </div>
+        </div>
+        <div style={{textAlign:"right"}}>
+          <div style={{fontFamily:C.mo,fontSize:19,color:C.t,fontWeight:700,lineHeight:1}}>{hh}:{mm}</div>
+          <div style={{fontFamily:C.mo,fontSize:8,color:C.g,letterSpacing:"0.1em",marginTop:2}}>IST</div>
+        </div>
+      </div>
+    </div>
+    {/* Content */}
+    <div style={{maxWidth:560,margin:"0 auto",padding:"0 14px"}}>
+      {tab==="check"&&<ChecklistTab/>}
+      {tab==="calc"&&<CalcTab/>}
+      {tab==="news"&&<NewsTab/>}
+      {tab==="sess"&&<SessionsTab audio={audio}/>}
+      {tab==="ai"&&<AITab/>}
+      {tab==="journal"&&<JournalTab/>}
+    </div>
+    {/* Bottom Nav */}
+    <div style={{position:"fixed",bottom:0,left:0,right:0,zIndex:50,background:"rgba(10,22,40,0.97)",backdropFilter:"blur(18px)",WebkitBackdropFilter:"blur(18px)",borderTop:`1px solid ${C.bd}`,padding:`8px 0 calc(10px + env(safe-area-inset-bottom))`,display:"grid",gridTemplateColumns:`repeat(${TABS.length},1fr)`}}>
+      {TABS.map(t=>{const act=tab===t.k;return<button key={t.k} onClick={()=>setTab(t.k)} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,padding:"2px 0",background:"none",border:"none",position:"relative"}}>
+        {act&&<div style={{position:"absolute",top:-8,left:"50%",transform:"translateX(-50%)",width:28,height:3,borderRadius:2,background:`linear-gradient(90deg,${C.g},${C.bL})`,boxShadow:`0 0 10px ${C.g}90`}}/>}
+        <span style={{fontSize:19,filter:act?"none":"grayscale(.5) brightness(.55)",transition:"all .2s"}}>{t.i}</span>
+        <span style={{fontSize:8,fontFamily:C.mo,color:act?C.gL:C.m,letterSpacing:"0.02em",transition:"color .2s"}}>{t.l}</span>
+      </button>;})}
+    </div>
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+
+<script>
+// ── Generate apple-touch-icon from knight logo ──
+window.addEventListener('load',()=>{
+  try{
+    const canvas=document.getElementById('ic');
+    const ctx=canvas.getContext('2d');
+    // Draw dark bg
+    ctx.fillStyle='#04080F';ctx.fillRect(0,0,180,180);
+    // Render SVG to canvas
+    const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 200 200">
+      <circle cx="100" cy="100" r="100" fill="#04080F"/>
+      <circle cx="100" cy="100" r="98" fill="none" stroke="#C9A227" stroke-width="2.5"/>
+      <ellipse cx="100" cy="80" rx="70" ry="55" fill="rgba(201,162,39,0.28)"/>
+      <ellipse cx="100" cy="155" rx="70" ry="45" fill="rgba(180,20,20,0.32)"/>
+      <path d="M52 75 Q28 90 22 140 Q28 170 50 175 Q64 130 68 100 Z" fill="#B01010"/>
+      <path d="M148 75 Q172 90 178 140 Q172 170 150 175 Q136 130 132 100 Z" fill="#B01010"/>
+      <path d="M72 105 Q100 98 128 105 L130 148 Q100 158 70 148Z" fill="#0A1A40"/>
+      <path d="M66 84 Q68 52 100 44 Q132 52 134 84 L130 90 Q100 87 70 90Z" fill="#C9A227"/>
+      <path d="M100 44 L100 90" stroke="#EFD060" stroke-width="3"/>
+      <path d="M100 44 Q94 26 82 12 Q86 8 92 14 Q96 28 100 34 Q104 28 108 14 Q114 8 118 12 Q106 26 100 44Z" fill="#CC1010"/>
+      <ellipse cx="75" cy="104" rx="18" ry="20" fill="#EFD060"/>
+      <ellipse cx="75" cy="104" rx="5.5" ry="16" fill="#040810"/>
+      <ellipse cx="125" cy="104" rx="18" ry="20" fill="#EFD060"/>
+      <ellipse cx="125" cy="104" rx="5.5" ry="16" fill="#040810"/>
+      <rect x="86" y="150" width="28" height="7" rx="3.5" fill="#C9A227"/>
+      <path d="M97 157 L95 198 Q100 200 105 198 L103 157Z" fill="#EFD060"/>
+    </svg>`;
+    const blob=new Blob([svg],{type:'image/svg+xml;charset=utf-8'});
+    const url=URL.createObjectURL(blob);
+    const img=new Image();
+    img.onload=()=>{ctx.drawImage(img,0,0,180,180);const link=document.createElement('link');link.rel='apple-touch-icon';link.sizes='180x180';link.href=canvas.toDataURL('image/png');document.head.appendChild(link);URL.revokeObjectURL(url);};
+    img.src=url;
+  }catch(e){}
+});
+
+// ── Service Worker — offline caching ──
+if('serviceWorker' in navigator){
+  const sw=`
+const C='smc-v3';
+self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll([
+  'https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js'
+]).catch(()=>{})).then(()=>self.skipWaiting()));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x))))));
+self.addEventListener('fetch',e=>{
+  if(e.request.url.includes('api.anthropic.com')||e.request.url.includes('fonts.googleapis'))return;
+  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{if(res.status===200){const cl=res.clone();caches.open(C).then(c=>c.put(e.request,cl));}return res;}).catch(()=>caches.match(e.request))));
+});`;
+  navigator.serviceWorker.register(URL.createObjectURL(new Blob([sw],{type:'application/javascript'}))).catch(()=>{});
+}
+</script>
+</body>
+</html>
